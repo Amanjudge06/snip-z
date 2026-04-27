@@ -5,7 +5,6 @@ export const dynamic = 'force-dynamic'
 
 const SCOPES = [
   'https://www.googleapis.com/auth/youtube.upload',
-  'https://www.googleapis.com/auth/youtube.readonly',
 ]
 
 export async function GET() {
