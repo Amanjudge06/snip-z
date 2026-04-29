@@ -65,19 +65,15 @@ export async function POST(request: NextRequest) {
     })
 
     if (!res.ok) {
-      const err = await res.text()
-      console.error('[voiceover/generate] ElevenLabs error:', err)
-      return NextResponse.json(
-        { error: 'ElevenLabs API error', detail: err },
-        { status: res.status }
-      )
+      const errText = await res.text()
+      console.error('[voiceover/generate] ElevenLabs error:', errText)
+      return NextResponse.json({ error: 'Voice generation failed. Please try again.' }, { status: 502 })
     }
 
     audioBuffer = await res.arrayBuffer()
   } catch (err: unknown) {
     console.error('[voiceover/generate]', err)
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'Voice generation failed. Please try again.' }, { status: 500 })
   }
 
   // Return the audio file directly so callers can pipe/save it

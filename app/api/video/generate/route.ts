@@ -95,10 +95,7 @@ export async function POST(request: NextRequest) {
 
     if (!res.ok) {
       console.error('[video/generate] HeyGen error:', data)
-      return NextResponse.json(
-        { error: 'HeyGen API error', detail: data },
-        { status: res.status }
-      )
+      return NextResponse.json({ error: 'Video generation failed. Please try again.' }, { status: 502 })
     }
 
     // HeyGen returns { data: { video_id }, error: null }
@@ -110,7 +107,6 @@ export async function POST(request: NextRequest) {
     })
   } catch (err: unknown) {
     console.error('[video/generate]', err)
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'Video generation failed. Please try again.' }, { status: 500 })
   }
 }

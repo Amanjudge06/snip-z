@@ -67,7 +67,8 @@ Requirements:
     try {
       script = JSON.parse(jsonStr)
     } catch {
-      return NextResponse.json({ error: 'Failed to parse script from Claude', raw }, { status: 500 })
+      console.error('[scripts/generate] Failed to parse AI response:', raw)
+      return NextResponse.json({ error: 'Script generation failed. Please try again.' }, { status: 500 })
     }
 
     return NextResponse.json({
@@ -78,7 +79,6 @@ Requirements:
     })
   } catch (err: unknown) {
     console.error('[scripts/generate]', err)
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'Script generation failed. Please try again.' }, { status: 500 })
   }
 }

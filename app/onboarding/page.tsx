@@ -65,6 +65,23 @@ const STEPS = [
 type CloneStatus = 'idle' | 'recording' | 'recorded' | 'cloning' | 'done' | 'error'
 type AvatarStatus = 'idle' | 'uploading' | 'done' | 'error'
 
+function calcNextRun(runTime: string, tz: string, runDays: string[], from: Date): Date {
+  const [hh, mm] = runTime.split(':').map(Number)
+  const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  for (let offset = 0; offset <= 7; offset++) {
+    const probe = new Date(from.getTime() + offset * 86_400_000)
+    const dayName = probe.toLocaleDateString('en-US', { weekday: 'short', timeZone: tz }).toLowerCase()
+    const dateInTz = probe.toLocaleDateString('en-CA', { timeZone: tz })
+    if (!runDays.includes(dayName)) continue
+    const utcGuess = new Date(`${dateInTz}T${timeStr}:00.000Z`)
+    const tzWall  = new Date(utcGuess.toLocaleString('en-US', { timeZone: tz }))
+    const utcWall = new Date(utcGuess.toLocaleString('en-US', { timeZone: 'UTC' }))
+    const target  = new Date(utcGuess.getTime() + (utcWall.getTime() - tzWall.getTime()))
+    if (target > from) return target
+  }
+  return new Date(from.getTime() + 86_400_000)
+}
+
 export default function OnboardingPage() {
   const router = useRouter()
   const [step, setStep] = useState(1)
@@ -166,10 +183,7 @@ export default function OnboardingPage() {
     })
 
     const now = new Date()
-    const [hh, mm] = runTime.split(':').map(Number)
-    const nextRun = new Date(now)
-    nextRun.setUTCHours(hh, mm, 0, 0)
-    if (nextRun <= now) nextRun.setDate(nextRun.getDate() + 1)
+    const nextRun = calcNextRun(runTime, timezone, selectedPlan.days, now)
 
     await sb.from('schedules').upsert({
       user_id: user.id, plan,

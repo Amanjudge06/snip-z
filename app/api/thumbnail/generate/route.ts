@@ -99,10 +99,7 @@ Rules:
 
     if (!res.ok) {
       console.error('[thumbnail/generate] Ideogram error:', data)
-      return NextResponse.json(
-        { error: 'Ideogram API error', detail: data },
-        { status: res.status }
-      )
+      return NextResponse.json({ error: 'Thumbnail generation failed. Please try again.' }, { status: 502 })
     }
 
     const images = (data.data ?? []).map((img: Record<string, unknown>) => ({
@@ -119,7 +116,6 @@ Rules:
     })
   } catch (err: unknown) {
     console.error('[thumbnail/generate]', err)
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'Thumbnail generation failed. Please try again.' }, { status: 500 })
   }
 }

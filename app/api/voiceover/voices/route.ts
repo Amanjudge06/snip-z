@@ -18,8 +18,9 @@ export async function GET() {
     })
 
     if (!res.ok) {
-      const err = await res.text()
-      return NextResponse.json({ error: 'ElevenLabs API error', detail: err }, { status: res.status })
+      const errText = await res.text()
+      console.error('[voiceover/voices] ElevenLabs error:', errText)
+      return NextResponse.json({ error: 'Failed to fetch voices. Please try again.' }, { status: 502 })
     }
 
     const { voices } = await res.json()
@@ -34,8 +35,7 @@ export async function GET() {
     }))
 
     return NextResponse.json({ voices: simplified })
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch voices. Please try again.' }, { status: 500 })
   }
 }

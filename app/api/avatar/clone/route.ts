@@ -37,12 +37,14 @@ export async function POST(request: NextRequest) {
     })
     const uploadData = await uploadRes.json()
     if (!uploadRes.ok) {
-      return NextResponse.json({ error: 'HeyGen upload init failed', detail: uploadData }, { status: uploadRes.status })
+      console.error('[avatar/clone] HeyGen upload init failed:', uploadData)
+      return NextResponse.json({ error: 'Avatar upload failed. Please try again.' }, { status: 502 })
     }
 
     const { upload_url, asset_id } = uploadData.data ?? {}
     if (!upload_url || !asset_id) {
-      return NextResponse.json({ error: 'Invalid HeyGen upload response', detail: uploadData }, { status: 500 })
+      console.error('[avatar/clone] Unexpected HeyGen response:', uploadData)
+      return NextResponse.json({ error: 'Avatar upload failed. Please try again.' }, { status: 502 })
     }
 
     // Step 2 — upload the video bytes
@@ -70,13 +72,14 @@ export async function POST(request: NextRequest) {
     })
     const avatarData = await avatarRes.json()
     if (!avatarRes.ok) {
-      return NextResponse.json({ error: 'HeyGen avatar creation failed', detail: avatarData }, { status: avatarRes.status })
+      console.error('[avatar/clone] HeyGen avatar creation failed:', avatarData)
+      return NextResponse.json({ error: 'Avatar creation failed. Please try again.' }, { status: 502 })
     }
 
     const avatar_id = avatarData.data?.avatar_id ?? avatarData.data?.id
     return NextResponse.json({ success: true, avatar_id })
   } catch (err: unknown) {
     console.error('[avatar/clone]', err)
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 })
+    return NextResponse.json({ error: 'Avatar cloning failed. Please try again.' }, { status: 500 })
   }
 }

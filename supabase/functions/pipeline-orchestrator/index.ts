@@ -21,20 +21,29 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function nextRunAfter(schedule: { run_days: string[]; run_time: string; timezone: string }): Date {
-  // Compute the next UTC datetime for this schedule
-  const DAY_MAP: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 }
+  const tz = schedule.timezone || 'UTC'
   const now = new Date()
   const [hh, mm] = schedule.run_time.split(':').map(Number)
+  const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
 
   for (let offset = 0; offset <= 7; offset++) {
-    const candidate = new Date(now)
-    candidate.setDate(now.getDate() + offset)
-    // TODO: proper timezone conversion — using UTC here for simplicity
-    candidate.setUTCHours(hh, mm, 0, 0)
-    const dayName = ['sun','mon','tue','wed','thu','fri','sat'][candidate.getDay()]
-    if (schedule.run_days.includes(dayName) && candidate > now) return candidate
+    const probe = new Date(now.getTime() + offset * 86_400_000)
+
+    // Weekday name and date string in the user's actual timezone
+    const dayName = probe.toLocaleDateString('en-US', { weekday: 'short', timeZone: tz }).toLowerCase()
+    const dateInTz = probe.toLocaleDateString('en-CA', { timeZone: tz }) // 'YYYY-MM-DD'
+
+    if (!schedule.run_days.includes(dayName)) continue
+
+    // Convert run_time in user's timezone → UTC using the Intl offset trick
+    const utcGuess = new Date(`${dateInTz}T${timeStr}:00.000Z`)
+    const tzWall  = new Date(utcGuess.toLocaleString('en-US', { timeZone: tz }))
+    const utcWall = new Date(utcGuess.toLocaleString('en-US', { timeZone: 'UTC' }))
+    const targetUtc = new Date(utcGuess.getTime() + (utcWall.getTime() - tzWall.getTime()))
+
+    if (targetUtc > now) return targetUtc
   }
-  // Fallback: 24h from now
+
   return new Date(now.getTime() + 86_400_000)
 }
 

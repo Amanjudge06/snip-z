@@ -51,12 +51,13 @@ Return this exact JSON structure:
 
     let result
     try { result = JSON.parse(jsonStr) } catch {
-      return NextResponse.json({ error: 'Failed to parse research', raw }, { status: 500 })
+      console.error('[research/topics] Failed to parse AI response:', raw)
+      return NextResponse.json({ error: 'Research generation failed. Please try again.' }, { status: 500 })
     }
 
     return NextResponse.json({ success: true, niche, topics: result.topics })
   } catch (err: unknown) {
     console.error('[research/topics]', err)
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 })
+    return NextResponse.json({ error: 'Research generation failed. Please try again.' }, { status: 500 })
   }
 }
