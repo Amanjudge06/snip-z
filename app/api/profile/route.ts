@@ -8,7 +8,10 @@ export async function GET() {
   if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single()
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[profile/GET]', error)
+    return NextResponse.json({ error: 'Failed to load profile.' }, { status: 500 })
+  }
   return NextResponse.json({ profile: data })
 }
 
@@ -30,6 +33,9 @@ export async function PUT(request: NextRequest) {
   }
 
   const { data, error } = await sb.from('profiles').update(updates).eq('id', user.id).select().single()
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[profile/PUT]', error)
+    return NextResponse.json({ error: 'Failed to update profile.' }, { status: 500 })
+  }
   return NextResponse.json({ profile: data })
 }

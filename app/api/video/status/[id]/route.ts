@@ -34,10 +34,7 @@ export async function GET(
 
     if (!res.ok) {
       console.error('[video/status] HeyGen error:', data)
-      return NextResponse.json(
-        { error: 'HeyGen API error', detail: data },
-        { status: res.status }
-      )
+      return NextResponse.json({ error: 'Failed to fetch video status. Please try again.' }, { status: 502 })
     }
 
     const info = data.data
@@ -51,7 +48,6 @@ export async function GET(
     })
   } catch (err: unknown) {
     console.error('[video/status]', err)
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to fetch video status. Please try again.' }, { status: 500 })
   }
 }

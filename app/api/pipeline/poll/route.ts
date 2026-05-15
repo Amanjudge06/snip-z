@@ -148,8 +148,9 @@ export async function POST() {
       results.push({ video_id: video.id, outcome: 'done', youtube_url: ytResult?.video_url })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      await sb.from('videos').update({ pipeline_status: 'failed', pipeline_error: msg }).eq('id', video.id)
-      results.push({ video_id: video.id, outcome: 'error', error: msg })
+      console.error(`[pipeline/poll] video ${video.id} failed:`, msg)
+      await sb.from('videos').update({ pipeline_status: 'failed', pipeline_error: 'Processing failed' }).eq('id', video.id)
+      results.push({ video_id: video.id, outcome: 'error' })
     }
   }
 

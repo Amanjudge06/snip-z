@@ -168,7 +168,8 @@ export async function POST() {
     return NextResponse.json({ video_id: videoId, heygen_video_id: heygenVideoId, status: 'rendering' })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    console.error('[pipeline/run] error:', msg)
     await set('failed', { pipeline_error: msg })
-    return NextResponse.json({ error: msg, video_id: videoId }, { status: 500 })
+    return NextResponse.json({ error: 'Video generation failed. Please try again.', video_id: videoId }, { status: 500 })
   }
 }

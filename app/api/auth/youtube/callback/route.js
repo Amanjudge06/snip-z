@@ -8,11 +8,17 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url)
   const code = searchParams.get('code')
   const error = searchParams.get('error')
+  const state = searchParams.get('state') ?? 'settings' // 'onboarding' | 'settings'
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL
 
+  // Where to redirect on error — back to wherever the user came from
+  const errorDest = state === 'onboarding'
+    ? `${appUrl}/onboarding?youtube=error`
+    : `${appUrl}/settings?tab=account&youtube=error`
+
   if (error || !code) {
-    return NextResponse.redirect(`${appUrl}/settings?tab=account&youtube=error&reason=${error ?? 'no_code'}`)
+    return NextResponse.redirect(`${errorDest}&reason=${error ?? 'no_code'}`)
   }
 
   const redirectUri = process.env.YOUTUBE_REDIRECT_URI
@@ -30,15 +36,15 @@ export async function GET(request) {
     tokens = exchanged
   } catch (err) {
     console.error('[youtube/callback] token exchange failed:', err)
-    return NextResponse.redirect(`${appUrl}/settings?tab=account&youtube=error&reason=token_exchange_failed`)
+    return NextResponse.redirect(`${errorDest}&reason=token_exchange_failed`)
   }
 
   if (!tokens.refresh_token) {
-    console.error('[youtube/callback] no refresh_token in response — user may need to revoke app access at myaccount.google.com/permissions and reconnect')
-    return NextResponse.redirect(`${appUrl}/settings?tab=account&youtube=error&reason=no_refresh_token`)
+    console.error('[youtube/callback] no refresh_token — user may need to revoke app access at myaccount.google.com/permissions and reconnect')
+    return NextResponse.redirect(`${errorDest}&reason=no_refresh_token`)
   }
 
-  // Verify the logged-in user from session cookie (anon client)
+  // Verify the logged-in user from session cookie
   const cookieStore = cookies()
   const sbUser = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -57,7 +63,7 @@ export async function GET(request) {
     return NextResponse.redirect(`${appUrl}/auth`)
   }
 
-  // Optionally look up channel info
+  // Look up channel info (non-fatal)
   oauth2Client.setCredentials(tokens)
   const youtube = google.youtube({ version: 'v3', auth: oauth2Client })
   let channelId = null, channelTitle = null
@@ -69,7 +75,7 @@ export async function GET(request) {
     console.warn('[youtube/callback] channel lookup failed (non-fatal):', err?.message)
   }
 
-  // Use service role key for the DB write — bypasses RLS, correct for server-side OAuth callbacks
+  // Use service role for the DB write — bypasses RLS
   const sbAdmin = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -86,8 +92,13 @@ export async function GET(request) {
 
   if (dbError) {
     console.error('[youtube/callback] db write failed:', dbError)
-    return NextResponse.redirect(`${appUrl}/settings?tab=account&youtube=error&reason=db_write_failed`)
+    return NextResponse.redirect(`${errorDest}&reason=db_write_failed`)
   }
 
-  return NextResponse.redirect(`${appUrl}/settings?tab=account&youtube=connected`)
+  // Redirect back to where the flow started
+  const successDest = state === 'onboarding'
+    ? `${appUrl}/onboarding?youtube=connected`
+    : `${appUrl}/settings?tab=account&youtube=connected`
+
+  return NextResponse.redirect(successDest)
 }

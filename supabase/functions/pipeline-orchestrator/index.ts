@@ -1,3 +1,4 @@
+// @ts-nocheck
 // pipeline-orchestrator – Supabase Edge Function (Deno)
 //
 // Triggered every hour by pg_cron.

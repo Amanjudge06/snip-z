@@ -14,7 +14,10 @@ export async function DELETE() {
   )
 
   const { error } = await admin.auth.admin.deleteUser(user.id)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[account/delete]', error)
+    return NextResponse.json({ error: 'Failed to delete account. Please try again or contact support.' }, { status: 500 })
+  }
 
   return NextResponse.json({ success: true })
 }

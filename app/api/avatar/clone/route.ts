@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireUser } from '@/lib/supabase-server'
 
 const HEYGEN_API_URL = 'https://api.heygen.com'
 
@@ -11,6 +12,9 @@ const HEYGEN_API_URL = 'https://api.heygen.com'
 //   2. PUT the file to the upload URL
 //   3. Create an instant avatar from the upload
 export async function POST(request: NextRequest) {
+  const { user } = await requireUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
   const apiKey = process.env.HEYGEN_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'HEYGEN_API_KEY not set' }, { status: 500 })
 

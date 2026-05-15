@@ -1,11 +1,11 @@
 'use client'
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Sparkles, ChevronRight, Mic, Video, Check,
   Upload, AlertCircle, ArrowRight, Zap, TrendingUp, Rocket,
-  Calendar, Clock, Play,
+  Calendar, Clock, Play, Loader2,
 } from 'lucide-react'
 import Image from 'next/image'
 import { getSupabase } from '@/lib/supabase'
@@ -60,7 +60,10 @@ const STEPS = [
   { id: 2, label: 'Voice' },
   { id: 3, label: 'Avatar' },
   { id: 4, label: 'Schedule' },
+  { id: 5, label: 'YouTube' },
 ]
+
+const TOTAL_STEPS = 5
 
 type CloneStatus = 'idle' | 'recording' | 'recorded' | 'cloning' | 'done' | 'error'
 type AvatarStatus = 'idle' | 'uploading' | 'done' | 'error'
@@ -82,9 +85,13 @@ function calcNextRun(runTime: string, tz: string, runDays: string[], from: Date)
   return new Date(from.getTime() + 86_400_000)
 }
 
-export default function OnboardingPage() {
+// ─── Inner component (needs useSearchParams) ──────────────────────────────────
+function OnboardingInner() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [step, setStep] = useState(1)
+  const [completing, setCompleting] = useState(false)
+  const [ytError, setYtError] = useState(false)
 
   // Step 1 – Niche
   const [niche, setNiche] = useState('')
@@ -93,7 +100,6 @@ export default function OnboardingPage() {
   // Step 2 – Voice
   const [voiceMode, setVoiceMode] = useState<'pick' | 'clone'>('pick')
   const [voiceId, setVoiceId] = useState<string>(VOICES[0].id)
-  // clone sub-state
   const [cloneStatus, setCloneStatus] = useState<CloneStatus>('idle')
   const [recorder, setRecorder] = useState<MediaRecorder | null>(null)
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
@@ -111,9 +117,25 @@ export default function OnboardingPage() {
   const [plan, setPlan] = useState('growth')
   const [runTime, setRunTime] = useState('09:00')
   const [timezone, setTimezone] = useState('UTC')
-  const [saving, setSaving] = useState(false)
+  const [savingSchedule, setSavingSchedule] = useState(false)
 
-  // ── Voice clone ──────────────────────────────────────────────────────────
+  // ── Handle YouTube OAuth return ───────────────────────────────────────────
+  useEffect(() => {
+    const yt = searchParams.get('youtube')
+    if (!yt) return
+    if (yt === 'connected') {
+      // YouTube tokens saved by callback — just mark onboarding done and go
+      setCompleting(true)
+      completeOnboarding()
+    } else if (yt === 'error') {
+      // OAuth failed — drop back to step 5 with an error banner
+      setYtError(true)
+      setStep(5)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ── Voice clone ───────────────────────────────────────────────────────────
   async function startRecording() {
     setVoiceError(null)
     try {
@@ -149,7 +171,7 @@ export default function OnboardingPage() {
     }
   }
 
-  // ── Avatar ───────────────────────────────────────────────────────────────
+  // ── Avatar clone ──────────────────────────────────────────────────────────
   async function uploadAvatar(file: File) {
     setAvatarFile(file); setAvatarStatus('uploading'); setAvatarError(null)
     const form = new FormData()
@@ -164,39 +186,58 @@ export default function OnboardingPage() {
     }
   }
 
-  // ── Finish ───────────────────────────────────────────────────────────────
-  async function finish() {
-    setSaving(true)
+  // ── Step 4 → save profile + schedule, move to step 5 ────────────────────
+  async function saveAndGoToYouTube() {
+    setSavingSchedule(true)
     const sb = getSupabase()
     const { data: { user } } = await sb.auth.getUser()
     if (!user) { router.push('/auth'); return }
 
     const finalNiche = niche || customNiche
     const selectedPlan = PLANS.find(p => p.id === plan)!
+    const nextRun = calcNextRun(runTime, timezone, selectedPlan.days, new Date())
 
-    await sb.from('profiles').upsert({
-      id: user.id,
-      niche: finalNiche,
-      heygen_avatar_id: avatarId ?? undefined,
-      elevenlabs_voice_id: voiceId,
-      onboarding_complete: true,
-    })
+    await Promise.all([
+      sb.from('profiles').upsert({
+        id: user.id,
+        niche: finalNiche,
+        heygen_avatar_id: avatarId ?? undefined,
+        elevenlabs_voice_id: voiceId,
+        // onboarding_complete stays false — set only after YouTube is connected
+      }),
+      sb.from('schedules').upsert({
+        user_id: user.id, plan,
+        videos_per_week: selectedPlan.videos,
+        run_days: selectedPlan.days,
+        run_time: runTime, timezone,
+        active: true, next_run: nextRun.toISOString(),
+      }, { onConflict: 'user_id' }),
+    ])
 
-    const now = new Date()
-    const nextRun = calcNextRun(runTime, timezone, selectedPlan.days, now)
+    setSavingSchedule(false)
+    setStep(5)
+  }
 
-    await sb.from('schedules').upsert({
-      user_id: user.id, plan,
-      videos_per_week: selectedPlan.videos,
-      run_days: selectedPlan.days,
-      run_time: runTime, timezone,
-      active: true, next_run: nextRun.toISOString(),
-    }, { onConflict: 'user_id' })
-
+  // ── Step 5 → mark onboarding done, go to dashboard ───────────────────────
+  async function completeOnboarding() {
+    const sb = getSupabase()
+    const { data: { user } } = await sb.auth.getUser()
+    if (!user) { router.push('/auth'); return }
+    await sb.from('profiles').update({ onboarding_complete: true }).eq('id', user.id)
     router.push('/dashboard')
   }
 
   const selectedNiche = niche || customNiche
+
+  // Full-screen loader shown while completing after OAuth return
+  if (completing) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4" style={{ background: 'var(--bg-primary)' }}>
+        <Loader2 size={32} className="animate-spin" style={{ color: '#8B5CF6' }} />
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Finishing setup…</p>
+      </div>
+    )
+  }
 
   return (
     <div className="relative min-h-screen flex flex-col overflow-hidden" style={{ background: 'var(--bg-primary)' }}>
@@ -212,13 +253,15 @@ export default function OnboardingPage() {
           </div>
           <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Snip-Z</span>
         </div>
-        <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Setup — {step} of 4</p>
+        <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+          Setup — {step} of {TOTAL_STEPS}
+        </p>
       </div>
 
       {/* Progress bar */}
       <div className="relative z-10 max-w-3xl mx-auto w-full px-8">
         <div className="progress-bar">
-          <div className="progress-fill" style={{ width: `${(step / 4) * 100}%` }} />
+          <div className="progress-fill" style={{ width: `${(step / TOTAL_STEPS) * 100}%` }} />
         </div>
       </div>
 
@@ -246,7 +289,7 @@ export default function OnboardingPage() {
       <div className="relative z-10 flex-1 max-w-3xl mx-auto w-full px-8 pb-12">
         <AnimatePresence mode="wait">
 
-          {/* ── Step 1: Niche ──────────────────────────────────────────────── */}
+          {/* ── Step 1: Niche ─────────────────────────────────────────────── */}
           {step === 1 && (
             <motion.div key="s1" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }} className="glass p-8 md:p-10">
               <h2 className="text-2xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>What&apos;s your niche?</h2>
@@ -266,7 +309,7 @@ export default function OnboardingPage() {
             </motion.div>
           )}
 
-          {/* ── Step 2: Voice ──────────────────────────────────────────────── */}
+          {/* ── Step 2: Voice ─────────────────────────────────────────────── */}
           {step === 2 && (
             <motion.div key="s2" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }} className="glass p-8 md:p-10">
               <div className="flex items-center gap-3 mb-2">
@@ -294,7 +337,7 @@ export default function OnboardingPage() {
                 ))}
               </div>
 
-              {/* ── Pick mode ── */}
+              {/* Pick mode */}
               {voiceMode === 'pick' && (
                 <div className="space-y-2 mb-6">
                   {VOICES.map(v => (
@@ -319,10 +362,7 @@ export default function OnboardingPage() {
                       <div className="flex items-center gap-2">
                         {voiceId === v.id && <Check size={15} style={{ color: '#8B5CF6' }} />}
                         <button
-                          onClick={e => {
-                            e.stopPropagation()
-                            alert(`Voice: ${v.name} — ${v.desc}`)
-                          }}
+                          onClick={e => e.stopPropagation()}
                           className="p-1.5 rounded-lg"
                           style={{ color: 'var(--text-muted)' }}
                           title="Preview"
@@ -335,7 +375,7 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              {/* ── Clone mode ── */}
+              {/* Clone mode */}
               {voiceMode === 'clone' && (
                 <div className="mb-6">
                   <div className="rounded-xl p-3 mb-4 flex items-start gap-2" style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)' }}>
@@ -386,7 +426,7 @@ export default function OnboardingPage() {
                       <Check size={16} className="text-emerald-400" /><span className="text-sm text-emerald-400 font-medium">Voice cloned successfully!</span>
                     </div>
                   )}
-                  {(cloneStatus === 'error') && voiceError && (
+                  {cloneStatus === 'error' && voiceError && (
                     <div className="flex items-start gap-3 px-4 py-3 rounded-xl" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>
                       <AlertCircle size={15} className="text-red-400 flex-shrink-0 mt-0.5" />
                       <span className="text-sm text-red-400">{voiceError}</span>
@@ -406,7 +446,7 @@ export default function OnboardingPage() {
             </motion.div>
           )}
 
-          {/* ── Step 3: Avatar ─────────────────────────────────────────────── */}
+          {/* ── Step 3: Avatar ────────────────────────────────────────────── */}
           {step === 3 && (
             <motion.div key="s3" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }} className="glass p-8 md:p-10">
               <div className="flex items-center gap-3 mb-2">
@@ -434,7 +474,7 @@ export default function OnboardingPage() {
                 ))}
               </div>
 
-              {/* ── Pick mode ── */}
+              {/* Pick mode */}
               {avatarMode === 'pick' && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
                   {AVATARS.map(av => (
@@ -460,7 +500,7 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              {/* ── Clone mode ── */}
+              {/* Clone mode */}
               {avatarMode === 'clone' && (
                 <div className="mb-6">
                   <div className="rounded-xl p-3 mb-4 flex items-start gap-2" style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)' }}>
@@ -513,7 +553,7 @@ export default function OnboardingPage() {
             </motion.div>
           )}
 
-          {/* ── Step 4: Plan + Schedule ─────────────────────────────────────── */}
+          {/* ── Step 4: Schedule ──────────────────────────────────────────── */}
           {step === 4 && (
             <motion.div key="s4" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }} className="glass p-8 md:p-10 space-y-8">
               <div>
@@ -576,10 +616,84 @@ export default function OnboardingPage() {
 
               <div className="flex justify-between">
                 <button onClick={() => setStep(3)} className="btn-ghost text-sm">← Back</button>
-                <button onClick={finish} disabled={saving} className="btn-primary flex items-center gap-2">
-                  <span>{saving ? 'Launching…' : 'Launch Automation'}</span>
-                  <ArrowRight size={15} className="relative z-10" />
+                <button onClick={saveAndGoToYouTube} disabled={savingSchedule} className="btn-primary flex items-center gap-2">
+                  {savingSchedule
+                    ? <><Loader2 size={14} className="animate-spin relative z-10" /><span>Saving…</span></>
+                    : <><span>Continue</span><ChevronRight size={15} className="relative z-10" /></>
+                  }
                 </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* ── Step 5: YouTube ───────────────────────────────────────────── */}
+          {step === 5 && (
+            <motion.div key="s5" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }} className="glass p-8 md:p-10">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="#EF4444"><path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 0 0 2.12 2.14C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>
+                </div>
+                <h2 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Connect YouTube</h2>
+              </div>
+              <p className="text-sm mb-8" style={{ color: 'var(--text-secondary)' }}>
+                Snip-Z needs access to your YouTube channel to automatically publish your videos. You&apos;ll be redirected to Google to grant permission.
+              </p>
+
+              {/* Error banner (shown after failed OAuth) */}
+              {ytError && (
+                <div className="flex items-start gap-3 px-4 py-3 rounded-xl mb-6" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>
+                  <AlertCircle size={15} className="text-red-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-red-400">Connection failed</p>
+                    <p className="text-xs text-red-400 mt-0.5">Google rejected the request. Please try again or check that your Google account has a YouTube channel.</p>
+                  </div>
+                </div>
+              )}
+
+              {/* What we access */}
+              <div className="rounded-2xl p-4 mb-6 space-y-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)' }}>
+                <p className="text-xs font-semibold mb-3" style={{ color: 'var(--text-muted)' }}>What Snip-Z will access</p>
+                {[
+                  { icon: '📤', label: 'Upload videos to your channel', note: 'Only videos we generate for you' },
+                  { icon: '🖼️', label: 'Set video thumbnails', note: 'AI-generated thumbnails for each video' },
+                  { icon: '🔒', label: 'Nothing else', note: 'We cannot read, delete, or manage existing content' },
+                ].map(item => (
+                  <div key={item.label} className="flex items-start gap-3">
+                    <span className="text-base mt-0.5">{item.icon}</span>
+                    <div>
+                      <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{item.label}</p>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{item.note}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Connect button */}
+              <a
+                href="/api/auth/youtube?from=onboarding"
+                className="btn-primary w-full flex items-center justify-center gap-2 py-3 mb-4 no-underline"
+                style={{ background: 'linear-gradient(135deg, #DC2626, #B91C1C)' }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="white" className="relative z-10"><path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 0 0 2.12 2.14C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>
+                <span className="relative z-10">Connect YouTube account</span>
+                <ArrowRight size={14} className="relative z-10" />
+              </a>
+
+              {/* Skip */}
+              <button
+                onClick={completeOnboarding}
+                className="w-full py-2.5 text-sm font-medium rounded-xl transition-all"
+                style={{ color: 'var(--text-muted)', background: 'transparent', border: '1px solid var(--border)' }}
+              >
+                Skip for now — I&apos;ll connect later in Settings
+              </button>
+
+              <p className="text-xs text-center mt-4" style={{ color: 'var(--text-muted)' }}>
+                Skipping means videos will be generated but not published to YouTube automatically.
+              </p>
+
+              <div className="flex justify-start mt-6">
+                <button onClick={() => setStep(4)} className="btn-ghost text-sm">← Back</button>
               </div>
             </motion.div>
           )}
@@ -587,5 +701,14 @@ export default function OnboardingPage() {
         </AnimatePresence>
       </div>
     </div>
+  )
+}
+
+// ─── Exported page (wraps with Suspense for useSearchParams) ─────────────────
+export default function OnboardingPage() {
+  return (
+    <Suspense>
+      <OnboardingInner />
+    </Suspense>
   )
 }

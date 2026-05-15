@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireUser } from '@/lib/supabase-server'
 
 const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1'
 
@@ -6,6 +7,9 @@ const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1'
 // Multipart: audio (Blob/File)
 // Returns { voice_id }
 export async function POST(request: NextRequest) {
+  const { user } = await requireUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
   const apiKey = process.env.ELEVENLABS_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'ELEVENLABS_API_KEY not set' }, { status: 500 })
 
@@ -44,6 +48,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, voice_id: data.voice_id, name: data.name })
   } catch (err: unknown) {
     console.error('[voice/clone]', err)
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 })
+    return NextResponse.json({ error: 'Voice cloning failed. Please try again.' }, { status: 500 })
   }
 }

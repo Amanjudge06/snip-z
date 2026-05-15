@@ -52,8 +52,13 @@ export async function POST(request: NextRequest) {
   try {
     authClient = await getAuthedClient(user.id)
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Auth error'
-    return NextResponse.json({ error: message }, { status: 401 })
+    console.error('[youtube/upload] auth error:', err)
+    const message = err instanceof Error ? err.message : ''
+    const isUserFacing = message.includes('No YouTube tokens') || message.includes('reconnect')
+    return NextResponse.json(
+      { error: isUserFacing ? message : 'YouTube authentication failed. Please reconnect your account in Settings.' },
+      { status: 401 }
+    )
   }
 
   const yt = google.youtube({ version: 'v3', auth: authClient })
@@ -73,8 +78,8 @@ export async function POST(request: NextRequest) {
     // Convert Web ReadableStream → Node Readable
     videoStream = Readable.fromWeb(videoRes.body as import('stream/web').ReadableStream)
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch video'
-    return NextResponse.json({ error: message }, { status: 400 })
+    console.error('[youtube/upload] video fetch error:', err)
+    return NextResponse.json({ error: 'Failed to fetch source video. Please try again.' }, { status: 400 })
   }
 
   // 3 — upload to YouTube
@@ -109,8 +114,7 @@ export async function POST(request: NextRequest) {
     uploadedVideoId = uploadRes.data.id!
   } catch (err: unknown) {
     console.error('[youtube/upload] upload error:', err)
-    const message = err instanceof Error ? err.message : 'Upload failed'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: 'YouTube upload failed. Please try again.' }, { status: 500 })
   }
 
   // 4 — optionally set a custom thumbnail (requires channel verification on YouTube)

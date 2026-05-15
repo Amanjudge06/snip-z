@@ -20,10 +20,8 @@ export async function GET() {
     const data = await res.json()
 
     if (!res.ok) {
-      return NextResponse.json(
-        { error: 'HeyGen API error', detail: data },
-        { status: res.status }
-      )
+      console.error('[video/avatars] HeyGen API error:', data)
+      return NextResponse.json({ error: 'Failed to load avatars. Please try again.' }, { status: 502 })
     }
 
     const avatars = data.data?.avatars?.map((a: Record<string, unknown>) => ({
@@ -36,7 +34,7 @@ export async function GET() {
 
     return NextResponse.json({ avatars })
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    console.error('[video/avatars]', err)
+    return NextResponse.json({ error: 'Failed to load avatars. Please try again.' }, { status: 500 })
   }
 }

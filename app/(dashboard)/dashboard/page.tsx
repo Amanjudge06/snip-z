@@ -6,7 +6,7 @@ import {
   Sparkles, Play, Pause,
   ExternalLink, Clock, CheckCircle2,
   AlertCircle, Loader2, RefreshCw, Zap, TrendingUp,
-  Rocket, Video, Calendar, Plus,
+  Rocket, Video, Calendar,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase'
 import TiltCard from '@/components/TiltCard'
@@ -87,7 +87,7 @@ function PipelineBar({ status }: { status: string }) {
 }
 
 // ─── Video card ───────────────────────────────────────────────────────────────
-function VideoCard({ video, onRetry }: { video: VideoRow; onRetry?: () => void }) {
+function VideoCard({ video }: { video: VideoRow }) {
   const meta = STATUS_META[video.pipeline_status] ?? { label: video.pipeline_status, color: 'var(--text-muted)' }
   const isActive = !['done', 'failed', 'pending'].includes(video.pipeline_status)
 
@@ -109,22 +109,9 @@ function VideoCard({ video, onRetry }: { video: VideoRow; onRetry?: () => void }
       {isActive && <PipelineBar status={video.pipeline_status} />}
 
       {video.pipeline_status === 'failed' && (
-        <div className="flex items-center justify-between gap-3">
-          {video.pipeline_error && (
-            <p className="text-xs text-red-400 flex items-center gap-1.5">
-              <AlertCircle size={12} className="flex-shrink-0" />{video.pipeline_error}
-            </p>
-          )}
-          {onRetry && (
-            <button
-              onClick={onRetry}
-              className="text-xs px-3 py-1.5 rounded-lg flex-shrink-0 flex items-center gap-1.5 transition-all"
-              style={{ background: 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.25)', color: '#C4B5FD' }}
-            >
-              <RefreshCw size={11} /> Retry
-            </button>
-          )}
-        </div>
+        <p className="text-xs text-red-400 flex items-center gap-1.5">
+          <AlertCircle size={12} className="flex-shrink-0" />Generation failed. Please check back later.
+        </p>
       )}
 
       {video.pipeline_status === 'done' && (
@@ -159,8 +146,6 @@ export default function DashboardPage() {
   const [videos, setVideos] = useState<VideoRow[]>([])
   const [loading, setLoading] = useState(true)
   const [toggling, setToggling] = useState(false)
-  const [generating, setGenerating] = useState(false)
-  const [generateError, setGenerateError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const sb = getSupabase()
@@ -202,20 +187,6 @@ export default function DashboardPage() {
     const { data } = await sb.from('schedules').update({ active: !schedule.active }).eq('id', schedule.id).select().single()
     if (data) setSchedule(data)
     setToggling(false)
-  }
-
-  async function generateVideo() {
-    setGenerating(true); setGenerateError(null)
-    try {
-      const res = await fetch('/api/pipeline/run', { method: 'POST' })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? 'Failed to start pipeline')
-      await load()
-    } catch (e) {
-      setGenerateError(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      setGenerating(false)
-    }
   }
 
   const activeVideos = videos.filter(v => !['done','failed','pending'].includes(v.pipeline_status))
@@ -269,27 +240,7 @@ export default function DashboardPage() {
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{profile.niche}</p>
           )}
         </div>
-        <button
-          onClick={generateVideo}
-          disabled={generating}
-          className="btn-primary flex items-center gap-1.5 px-4 py-2 text-sm"
-        >
-          {generating
-            ? <><Loader2 size={13} className="animate-spin" /><span>Generating…</span></>
-            : <><Plus size={13} /><span>Generate video</span></>}
-        </button>
       </div>
-
-      {/* Generate error */}
-      {generateError && (
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          className="glass p-4 flex items-center gap-3"
-          style={{ border: '1px solid rgba(239,68,68,0.25)', background: 'rgba(239,68,68,0.04)' }}>
-          <AlertCircle size={15} className="flex-shrink-0 text-red-400" />
-          <p className="text-sm text-red-400">{generateError}</p>
-          <button onClick={() => setGenerateError(null)} className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>Dismiss</button>
-        </motion.div>
-      )}
 
       {/* No schedule yet */}
       {!schedule && (
@@ -410,7 +361,7 @@ export default function DashboardPage() {
           </p>
           <div className="space-y-2">
             {videos.filter(v => v.pipeline_status === 'failed').map(v => (
-              <VideoCard key={v.id} video={v} onRetry={generating ? undefined : generateVideo} />
+              <VideoCard key={v.id} video={v} />
             ))}
           </div>
         </div>
@@ -444,7 +395,6 @@ export default function DashboardPage() {
             </p>
             <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               Your first video will be created automatically at the next scheduled time.
-              Hit <strong style={{ color: 'var(--text-primary)' }}>Generate video</strong> above to run it now.
             </p>
           </div>
           <button onClick={() => router.push('/settings?tab=schedule')} className="btn-ghost text-sm flex items-center gap-1.5">

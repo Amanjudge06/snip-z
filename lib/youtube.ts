@@ -46,16 +46,20 @@ export async function getAuthedClient(userId: string) {
   const needsRefresh = !data.expiry_date || data.expiry_date - Date.now() < 5 * 60 * 1000
 
   if (needsRefresh && data.refresh_token) {
-    const { credentials } = await client.refreshAccessToken()
-    client.setCredentials(credentials)
-
-    await supabase
-      .from('youtube_tokens')
-      .update({
-        access_token: credentials.access_token,
-        expiry_date: credentials.expiry_date ?? null,
-      })
-      .eq('user_id', userId)
+    try {
+      const { credentials } = await client.refreshAccessToken()
+      client.setCredentials(credentials)
+      await supabase
+        .from('youtube_tokens')
+        .update({
+          access_token: credentials.access_token,
+          expiry_date: credentials.expiry_date ?? null,
+        })
+        .eq('user_id', userId)
+    } catch (err) {
+      console.error('[youtube] token refresh failed:', err)
+      throw new Error('YouTube token refresh failed. Please reconnect your YouTube account in Settings.')
+    }
   }
 
   return client
