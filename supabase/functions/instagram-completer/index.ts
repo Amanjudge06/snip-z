@@ -115,13 +115,14 @@ function buildCaption(hookText: string, ctaText: string, niche: string): string 
 Deno.serve(async () => {
   const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString()
 
-  // Find: rendering reels with heygen_video_id, OR stuck compositing/uploading >10 min
+  // Find: rendering reels with heygen_video_id, OR stuck compositing >10 min
+  // 'review' and 'uploading' are user-gated — never auto-advance them
   const { data: reels, error } = await sb
     .from('instagram_reels')
     .select('*')
     .or(
       `and(pipeline_status.eq.rendering,heygen_video_id.not.is.null),` +
-      `and(pipeline_status.in.(compositing,uploading),updated_at.lt.${tenMinAgo})`
+      `and(pipeline_status.eq.compositing,updated_at.lt.${tenMinAgo})`
     )
 
   if (error) {
@@ -183,38 +184,10 @@ Deno.serve(async () => {
 
         const composeData = await composeRes.json()
 
-        // ── B: Upload to Instagram ──────────────────────────────────────
-        const { data: igToken } = await sb
-          .from('instagram_tokens')
-          .select('access_token, instagram_user_id')
-          .eq('user_id', reel.user_id)
-          .single()
-
-        if (!igToken?.instagram_user_id) {
-          await setStatus('failed', { pipeline_error: 'Instagram account not connected' })
-          results.push({ reel_id: reel.id, action: 'no_instagram_token' })
-          continue
-        }
-
-        const caption = buildCaption(
-          reel.hook_text ?? script.hook_text ?? reel.topic,
-          script.cta_text ?? 'Follow for more',
-          reel.niche ?? 'Tech & AI'
-        )
-
-        const { mediaId, permalink } = await uploadToInstagram({
-          igUserId: igToken.instagram_user_id,
-          accessToken: igToken.access_token,
-          videoUrl: composeData.composed_url,
-          caption,
-        })
-
-        await setStatus('done', {
-          instagram_media_id: mediaId,
-          instagram_permalink: permalink,
-        })
-
-        results.push({ reel_id: reel.id, action: 'published', permalink })
+        // ── B: Stop for human review — user must approve before publishing ──
+        // compose route already set status to 'uploading'; override to 'review'
+        await setStatus('review')
+        results.push({ reel_id: reel.id, action: 'ready_for_review', composed_url: composeData.composed_url })
 
       } else if (['compositing', 'uploading'].includes(reel.pipeline_status)) {
         // ── C: Retry stuck compositing/uploading reels ─────────────────
@@ -223,60 +196,26 @@ Deno.serve(async () => {
           continue
         }
 
-        if (reel.pipeline_status === 'compositing') {
-          // Re-trigger compositing
-          const script = reel.script as any ?? {}
-          await fetch(`${APP_URL}/api/instagram/compose`, {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              reel_id: reel.id,
-              heygen_video_url: reel.heygen_video_url,
-              hook_text: reel.hook_text ?? script.hook_text ?? '',
-              cta_text: script.cta_text ?? 'Follow for more',
-              caption_segments: script.caption_segments ?? [],
-              duration: estimateDuration(),
-            }),
-          })
-          results.push({ reel_id: reel.id, action: 'retried_compositing' })
-        } else {
-          // Re-try Instagram upload
-          if (!reel.composed_video_url) {
-            await setStatus('failed', { pipeline_error: 'No composed video URL for retry' })
-            continue
-          }
-
-          const { data: igToken } = await sb
-            .from('instagram_tokens')
-            .select('access_token, instagram_user_id')
-            .eq('user_id', reel.user_id)
-            .single()
-
-          if (!igToken?.instagram_user_id) {
-            await setStatus('failed', { pipeline_error: 'Instagram account not connected' })
-            continue
-          }
-
-          const script = reel.script as any ?? {}
-          const caption = buildCaption(
-            reel.hook_text ?? reel.topic,
-            script.cta_text ?? 'Follow for more',
-            reel.niche ?? 'Tech & AI'
-          )
-
-          const { mediaId, permalink } = await uploadToInstagram({
-            igUserId: igToken.instagram_user_id,
-            accessToken: igToken.access_token,
-            videoUrl: reel.composed_video_url,
-            caption,
-          })
-
-          await setStatus('done', { instagram_media_id: mediaId, instagram_permalink: permalink })
-          results.push({ reel_id: reel.id, action: 'retried_upload_success', permalink })
-        }
+        // Re-trigger stuck compositing
+        const script = reel.script as any ?? {}
+        await fetch(`${APP_URL}/api/instagram/compose`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            reel_id: reel.id,
+            heygen_video_url: reel.heygen_video_url,
+            hook_text: reel.hook_text ?? script.hook_text ?? '',
+            cta_text: script.cta_text ?? 'Follow for more',
+            caption_segments: script.caption_segments ?? [],
+            duration: estimateDuration(),
+          }),
+        })
+        // compose route sets status to 'uploading'; override to 'review'
+        await setStatus('review')
+        results.push({ reel_id: reel.id, action: 'retried_compositing' })
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)

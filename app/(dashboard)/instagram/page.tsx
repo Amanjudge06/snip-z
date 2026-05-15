@@ -3,9 +3,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Sparkles, Play, Pause, ExternalLink, AlertCircle,
-  Loader2, Zap, TrendingUp, Rocket, RefreshCw,
-  CheckCircle2, Clock, Film,
+  Play, Pause, ExternalLink, AlertCircle,
+  Loader2, Zap, TrendingUp, Rocket, Film,
+  CheckCircle2, X,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase'
 import TiltCard from '@/components/TiltCard'
@@ -14,7 +14,7 @@ import TiltCard from '@/components/TiltCard'
 
 type PipelineStatus =
   | 'pending' | 'researching' | 'scripting' | 'voicing'
-  | 'rendering' | 'compositing' | 'uploading' | 'done' | 'failed'
+  | 'rendering' | 'compositing' | 'review' | 'uploading' | 'done' | 'failed'
 
 interface ReelRow {
   id: string
@@ -23,6 +23,7 @@ interface ReelRow {
   hook_text: string | null
   pipeline_status: PipelineStatus
   pipeline_error: string | null
+  composed_video_url: string | null
   instagram_permalink: string | null
   thumbnail_url: string | null
   created_at: string
@@ -46,6 +47,7 @@ const STATUS_META: Record<PipelineStatus, { label: string; color: string }> = {
   voicing:      { label: 'Voicing',     color: '#6366F1' },
   rendering:    { label: 'Rendering',   color: '#3B82F6' },
   compositing:  { label: 'Compositing', color: '#06B6D4' },
+  review:       { label: 'Review',      color: '#F59E0B' },
   uploading:    { label: 'Uploading',   color: '#10B981' },
   done:         { label: 'Published',   color: '#34D399' },
   failed:       { label: 'Failed',      color: '#EF4444' },
@@ -56,7 +58,7 @@ const ACTIVE_STATUSES: PipelineStatus[] = [
 ]
 
 const PIPELINE_STEPS: PipelineStatus[] = [
-  'researching', 'scripting', 'voicing', 'rendering', 'compositing', 'uploading',
+  'researching', 'scripting', 'voicing', 'rendering', 'compositing',
 ]
 
 // ── Pipeline bar ──────────────────────────────────────────────────────────────
@@ -99,12 +101,42 @@ function InstagramIcon({ size = 16, color = 'currentColor' }: { size?: number; c
 
 // ── Reel card ─────────────────────────────────────────────────────────────────
 
-function ReelCard({ reel }: { reel: ReelRow }) {
+function ReelCard({ reel, onPublished }: { reel: ReelRow; onPublished?: () => void }) {
   const meta = STATUS_META[reel.pipeline_status]
   const isActive = ACTIVE_STATUSES.includes(reel.pipeline_status)
+  const isReview = reel.pipeline_status === 'review'
+  const [publishing, setPublishing] = useState(false)
+  const [publishError, setPublishError] = useState<string | null>(null)
+
+  async function handlePublish() {
+    setPublishing(true)
+    setPublishError(null)
+    try {
+      const res = await fetch('/api/instagram/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reel_id: reel.id }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setPublishError(data.error ?? 'Publishing failed. Please try again.')
+        return
+      }
+      onPublished?.()
+    } catch {
+      setPublishError('Something went wrong. Please try again.')
+    } finally {
+      setPublishing(false)
+    }
+  }
 
   return (
-    <TiltCard className="glass p-4 space-y-3" intensity={5} lightBorder={isActive}>
+    <TiltCard
+      className="glass p-4 space-y-3"
+      intensity={isReview ? 8 : 5}
+      lightBorder={isActive || isReview}
+    >
+      {/* Header row */}
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
           {reel.hook_text || reel.topic || 'Researching topic…'}
@@ -113,13 +145,85 @@ function ReelCard({ reel }: { reel: ReelRow }) {
           className="text-xs font-bold px-2.5 py-1 rounded-full flex-shrink-0 flex items-center gap-1.5"
           style={{ background: `${meta.color}15`, color: meta.color, border: `1px solid ${meta.color}30` }}
         >
-          {isActive && <span className="w-1.5 h-1.5 rounded-full animate-ping" style={{ background: meta.color }} />}
+          {(isActive || isReview) && (
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{ background: meta.color, animation: isReview ? 'none' : 'ping 1s cubic-bezier(0,0,0.2,1) infinite' }}
+            />
+          )}
           {meta.label}
         </span>
       </div>
 
+      {/* Progress bar for active pipeline */}
       {isActive && <PipelineBar status={reel.pipeline_status} />}
 
+      {/* ── REVIEW STATE: video player + approve/discard ── */}
+      {isReview && reel.composed_video_url && (
+        <div className="space-y-3">
+          {/* Video player — 9:16 aspect ratio */}
+          <div
+            className="relative w-full overflow-hidden rounded-xl"
+            style={{ paddingBottom: '177.77%', background: '#0a0e1a', border: '1px solid rgba(245,158,11,0.3)' }}
+          >
+            <video
+              src={reel.composed_video_url}
+              controls
+              playsInline
+              className="absolute inset-0 w-full h-full object-contain"
+              style={{ background: '#0a0e1a' }}
+            />
+          </div>
+
+          {/* Review prompt */}
+          <div className="rounded-xl px-4 py-3 space-y-3"
+            style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)' }}>
+            <p className="text-xs font-semibold" style={{ color: '#FCD34D' }}>
+              Review your reel before publishing
+            </p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Watch the video above. If it looks good, publish it to Instagram. If not, discard and generate a new one.
+            </p>
+
+            {publishError && (
+              <p className="text-xs text-red-400 flex items-center gap-1.5">
+                <AlertCircle size={11} className="flex-shrink-0" /> {publishError}
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                onClick={handlePublish}
+                disabled={publishing}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all"
+                style={{ background: publishing ? 'rgba(225,48,108,0.4)' : 'linear-gradient(135deg, #E1306C, #833AB4)' }}
+              >
+                {publishing
+                  ? <><Loader2 size={13} className="animate-spin" /> Publishing…</>
+                  : <><CheckCircle2 size={13} /> Publish to Instagram</>}
+              </button>
+              <button
+                disabled={publishing}
+                onClick={async () => {
+                  if (!confirm('Discard this reel? It cannot be recovered.')) return
+                  await fetch('/api/instagram/pipeline/discard', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reel_id: reel.id }),
+                  })
+                  onPublished?.()
+                }}
+                className="px-3 py-2.5 rounded-xl text-sm font-medium transition-all flex items-center gap-1"
+                style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
+              >
+                <X size={13} /> Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Failed */}
       {reel.pipeline_status === 'failed' && (
         <p className="text-xs text-red-400 flex items-center gap-1.5">
           <AlertCircle size={12} className="flex-shrink-0" />
@@ -127,24 +231,25 @@ function ReelCard({ reel }: { reel: ReelRow }) {
         </p>
       )}
 
+      {/* Published */}
       {reel.pipeline_status === 'done' && reel.instagram_permalink && (
-        <div className="flex gap-2">
-          <a
-            href={reel.instagram_permalink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold flex-1 justify-center transition-all"
-            style={{ background: 'linear-gradient(135deg, #E1306C, #833AB4)', color: 'white' }}
-          >
-            <InstagramIcon size={12} color="white" /> View on Instagram
-            <ExternalLink size={10} />
-          </a>
-        </div>
+        <a
+          href={reel.instagram_permalink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold justify-center transition-all"
+          style={{ background: 'linear-gradient(135deg, #E1306C, #833AB4)', color: 'white' }}
+        >
+          <InstagramIcon size={12} color="white" /> View on Instagram <ExternalLink size={10} />
+        </a>
       )}
 
+      {/* Timestamp */}
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         {new Date(reel.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-        {reel.automated && <span className="ml-2 px-1.5 py-0.5 rounded text-xs" style={{ background: 'rgba(139,92,246,0.1)', color: '#A78BFA' }}>auto</span>}
+        {reel.automated && (
+          <span className="ml-2 px-1.5 py-0.5 rounded text-xs" style={{ background: 'rgba(139,92,246,0.1)', color: '#A78BFA' }}>auto</span>
+        )}
       </p>
     </TiltCard>
   )
@@ -232,6 +337,7 @@ export default function InstagramPage() {
   }
 
   const activeReels = reels.filter(r => ACTIVE_STATUSES.includes(r.pipeline_status))
+  const reviewReels = reels.filter(r => r.pipeline_status === 'review')
   const publishedReels = reels.filter(r => r.pipeline_status === 'done')
   const failedReels = reels.filter(r => r.pipeline_status === 'failed')
   const planMeta = PLAN_META[(schedule?.plan ?? 'starter') as keyof typeof PLAN_META]
@@ -368,6 +474,20 @@ export default function InstagramPage() {
           </div>
         </motion.div>
       )}
+
+      {/* Ready to review */}
+      <AnimatePresence>
+        {reviewReels.length > 0 && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: '#F59E0B' }}>
+              Ready to Review ({reviewReels.length})
+            </p>
+            <div className="space-y-4">
+              {reviewReels.map(r => <ReelCard key={r.id} reel={r} onPublished={load} />)}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Active reels */}
       <AnimatePresence>

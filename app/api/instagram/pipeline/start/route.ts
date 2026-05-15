@@ -4,7 +4,7 @@ import { selectBackgroundStyle } from '@/lib/instagram'
 
 // POST /api/instagram/pipeline/start
 // Manually triggers one reel generation for the authenticated user
-export async function POST(request: NextRequest) {
+export async function POST(_request: NextRequest) {
   const { user, sb } = await requireUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     .from('instagram_reels')
     .select('id, pipeline_status')
     .eq('user_id', user.id)
-    .in('pipeline_status', ['researching', 'scripting', 'voicing', 'rendering', 'compositing', 'uploading'])
+    .in('pipeline_status', ['researching', 'scripting', 'voicing', 'rendering', 'compositing', 'review', 'uploading'])
     .limit(1)
     .single()
 
@@ -74,7 +74,6 @@ export async function POST(request: NextRequest) {
   }
 
   // Trigger the orchestrator immediately by calling the edge function
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL
   fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/instagram-orchestrator`, {
     method: 'POST',
     headers: {
