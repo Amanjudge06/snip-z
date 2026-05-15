@@ -25,7 +25,7 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // All routes that require a logged-in session
-  const protectedRoutes = ['/dashboard', '/settings', '/onboarding']
+  const protectedRoutes = ['/dashboard', '/settings', '/onboarding', '/instagram']
   const isProtected = protectedRoutes.some(r => pathname.startsWith(r))
 
   // Not logged in → send to /auth

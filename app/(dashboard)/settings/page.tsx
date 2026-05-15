@@ -137,6 +137,8 @@ function SettingsPage() {
   const [signingOut, setSigningOut] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [youtubeConnected, setYoutubeConnected] = useState(false)
+  const [instagramConnected, setInstagramConnected] = useState(false)
+  const [instagramUsername, setInstagramUsername] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const sb = getSupabase()
@@ -145,10 +147,11 @@ function SettingsPage() {
     setUserId(user.id)
     setUserEmail(user.email ?? '')
 
-    const [{ data: prof }, { data: sched }, { data: ytToken }] = await Promise.all([
+    const [{ data: prof }, { data: sched }, { data: ytToken }, { data: igToken }] = await Promise.all([
       sb.from('profiles').select('*').eq('id', user.id).single(),
       sb.from('schedules').select('*').eq('user_id', user.id).single(),
       sb.from('youtube_tokens').select('id').eq('user_id', user.id).single(),
+      sb.from('instagram_tokens').select('id, instagram_username').eq('user_id', user.id).single(),
     ])
 
     if (prof) {
@@ -166,6 +169,8 @@ function SettingsPage() {
       setTimezone(sched.timezone)
     }
     setYoutubeConnected(!!ytToken)
+    setInstagramConnected(!!igToken)
+    setInstagramUsername(igToken?.instagram_username ?? null)
     setLoading(false)
   }, [router])
 
@@ -538,6 +543,44 @@ function SettingsPage() {
                     <a href="/api/auth/youtube"
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-all"
                       style={{ background: 'linear-gradient(135deg, #DC2626, #B91C1C)' }}>
+                      Connect
+                    </a>
+                  )}
+                </div>
+
+                {/* Instagram connection */}
+                <div className="flex items-center justify-between py-3 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <div className="flex items-center gap-2.5">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={instagramConnected ? '#E1306C' : 'var(--text-muted)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
+                      <circle cx="12" cy="12" r="4.5"/>
+                      <circle cx="17.5" cy="6.5" r="1" fill={instagramConnected ? '#E1306C' : 'var(--text-muted)'} stroke="none"/>
+                    </svg>
+                    <div>
+                      <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Instagram</p>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        {instagramConnected
+                          ? `Connected${instagramUsername ? ` — @${instagramUsername}` : ' — Reels will auto-publish'}`
+                          : 'Not connected — Reels won\'t upload'}
+                      </p>
+                    </div>
+                  </div>
+                  {instagramConnected ? (
+                    <div className="flex items-center gap-2">
+                      <span className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full"
+                        style={{ background: 'rgba(16,185,129,0.1)', color: '#34D399', border: '1px solid rgba(16,185,129,0.2)' }}>
+                        <Check size={11} /> Connected
+                      </span>
+                      <a href="/api/auth/instagram"
+                        className="text-xs px-2.5 py-1 rounded-lg font-medium transition-all"
+                        style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                        Reconnect
+                      </a>
+                    </div>
+                  ) : (
+                    <a href="/api/auth/instagram"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-all"
+                      style={{ background: 'linear-gradient(135deg, #E1306C, #833AB4)' }}>
                       Connect
                     </a>
                   )}

@@ -2,6 +2,16 @@
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Sparkles, LayoutDashboard, User, Mic, Video, Calendar, Shield, LogOut } from 'lucide-react'
+
+function InstagramIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
+      <circle cx="12" cy="12" r="4.5"/>
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/>
+    </svg>
+  )
+}
 import { getSupabase } from '@/lib/supabase'
 
 const SETTINGS_TABS = [
@@ -69,6 +79,22 @@ export default function Sidebar() {
           icon={LayoutDashboard}
           label="Dashboard"
         />
+        <Link
+          href="/instagram"
+          className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all"
+          style={pathname === '/instagram' ? {
+            background: 'linear-gradient(135deg, rgba(225,48,108,0.12), rgba(131,58,180,0.12))',
+            border: '1px solid rgba(225,48,108,0.25)',
+            color: '#F9A8D4',
+          } : {
+            background: 'transparent',
+            border: '1px solid transparent',
+            color: 'var(--text-muted)',
+          }}
+        >
+          <InstagramIcon />
+          Instagram
+        </Link>
 
         <div className="pt-4 pb-0.5">
           <p className="text-xs font-semibold uppercase tracking-wider px-3 mb-1.5"
